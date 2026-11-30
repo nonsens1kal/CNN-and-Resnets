@@ -36,18 +36,21 @@ const FILTER_BUTTONS: VisualFilterKey[] = [
   'blur',
 ];
 
+function toKernelRaw(matrix: number[][]): string[][] {
+  return matrix.map((r) => r.map((v) => String(v)));
+}
+
 export const ConvolutionChapter: React.FC<ConvolutionChapterProps> = ({ grid8, resetToken }) => {
   const [mode, setMode] = useState<'math' | 'visual'>('math');
   const [pad, setPad] = useState<number>(0);
   const [stride, setStride] = useState<number>(1);
   const [relu, setRelu] = useState<boolean>(true);
   const [kernelPreset, setKernelPreset] = useState<KernelPresetKey | null>('vert');
-  const [kernel, setKernel] = useState<number[][]>(() =>
-    KERNEL_PRESETS.vert.matrix.map((r) => [...r])
+  const [kernelRaw, setKernelRaw] = useState<string[][]>(() =>
+    toKernelRaw(KERNEL_PRESETS.vert.matrix)
   );
   const [blurDiv, setBlurDiv] = useState<boolean>(false);
-  const [outR, setOutR] = useState<number>(0);
-  const [outC, setOutC] = useState<number>(0);
+  const [outPos, setOutPos] = useState<{ r: number; c: number }>({ r: 0, c: 0 });
   const [playing, setPlaying] = useState<boolean>(false);
 
   // Visual Filter Lab state
@@ -64,29 +67,40 @@ export const ConvolutionChapter: React.FC<ConvolutionChapterProps> = ({ grid8, r
     setStride(1);
     setRelu(true);
     setKernelPreset('vert');
-    setKernel(KERNEL_PRESETS.vert.matrix.map((r) => [...r]));
+    setKernelRaw(toKernelRaw(KERNEL_PRESETS.vert.matrix));
     setBlurDiv(false);
-    setOutR(0);
-    setOutC(0);
+    setOutPos({ r: 0, c: 0 });
     setPlaying(false);
     setScene('house');
     setVisualFilter('vert');
   }, [resetToken]);
 
-  const outDim = Math.floor((8 - 3 + 2 * pad) / stride) + 1;
-  const safeOutR = outR >= outDim ? 0 : outR;
-  const safeOutC = outC >= outDim ? 0 : outC;
+  const kernel = useMemo(
+    () =>
+      kernelRaw.map((row) =>
+        row.map((str) => {
+          const n = parseFloat(str);
+          return Number.isFinite(n) ? n : 0;
+        })
+      ),
+    [kernelRaw]
+  );
 
-  // Auto-slide timer
+  const outDim = Math.floor((8 - 3 + 2 * pad) / stride) + 1;
+  const safeOutR = outPos.r >= outDim ? 0 : outPos.r;
+  const safeOutC = outPos.c >= outDim ? 0 : outPos.c;
+
+  // Auto-slide timer using a single atomic state object
   useEffect(() => {
     if (!playing || mode !== 'math') return;
     const id = window.setInterval(() => {
-      setOutC((prevC) => {
-        if (prevC + 1 >= outDim) {
-          setOutR((prevR) => (prevR + 1) % outDim);
-          return 0;
+      setOutPos((prev) => {
+        const curR = prev.r >= outDim ? 0 : prev.r;
+        const curC = prev.c >= outDim ? 0 : prev.c;
+        if (curC + 1 >= outDim) {
+          return { r: (curR + 1) % outDim, c: 0 };
         }
-        return prevC + 1;
+        return { r: curR, c: curC + 1 };
       });
     }, 420);
     return () => window.clearInterval(id);
@@ -141,7 +155,7 @@ export const ConvolutionChapter: React.FC<ConvolutionChapterProps> = ({ grid8, r
     return { map, selectedTerms, selectedRaw, selectedAct };
   }, [paddedInput, outDim, stride, kernel, blurDiv, relu, safeOutR, safeOutC]);
 
-  // Draw Visual Filter Lab scenes & apply convolution whenever scene/filter/mode changes
+  // Draw Visual Filter Lab scenes & apply edge-clamped 2D convolution
   useEffect(() => {
     if (mode !== 'visual') return;
     const srcCanvas = srcCanvasRef.current;
@@ -249,12 +263,14 @@ export const ConvolutionChapter: React.FC<ConvolutionChapterProps> = ({ grid8, r
       gray[i] = 0.299 * src[i * 4] + 0.587 * src[i * 4 + 1] + 0.114 * src[i * 4 + 2];
     }
 
-    for (let y = 1; y < H - 1; y++) {
-      for (let x = 1; x < W - 1; x++) {
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
         let sum = 0;
         for (let ky = -1; ky <= 1; ky++) {
+          const sy = Math.max(0, Math.min(H - 1, y + ky));
           for (let kx = -1; kx <= 1; kx++) {
-            sum += gray[(y + ky) * W + (x + kx)] * f.k[ky + 1][kx + 1];
+            const sx = Math.max(0, Math.min(W - 1, x + kx));
+            sum += gray[sy * W + sx] * f.k[ky + 1][kx + 1];
           }
         }
         sum /= f.div;
@@ -278,27 +294,23 @@ export const ConvolutionChapter: React.FC<ConvolutionChapterProps> = ({ grid8, r
 
   const handleSelectKernel = (key: KernelPresetKey) => {
     setKernelPreset(key);
-    setKernel(KERNEL_PRESETS[key].matrix.map((r) => [...r]));
+    setKernelRaw(toKernelRaw(KERNEL_PRESETS[key].matrix));
     setBlurDiv(key === 'blur');
   };
 
   const handleKernelCellChange = (r: number, c: number, raw: string) => {
-    const num = parseFloat(raw);
     setKernelPreset(null);
     setBlurDiv(false);
-    setKernel((prev) =>
-      prev.map((row, ri) =>
-        ri === r ? row.map((val, ci) => (ci === c ? (Number.isNaN(num) ? 0 : num) : val)) : [...row]
-      )
+    setKernelRaw((prev) =>
+      prev.map((row, ri) => (ri === r ? row.map((val, ci) => (ci === c ? raw : val)) : [...row]))
     );
   };
 
   const handleStep = () => {
     if (safeOutC + 1 >= outDim) {
-      setOutC(0);
-      setOutR((safeOutR + 1) % outDim);
+      setOutPos({ r: (safeOutR + 1) % outDim, c: 0 });
     } else {
-      setOutC(safeOutC + 1);
+      setOutPos({ r: safeOutR, c: safeOutC + 1 });
     }
   };
 
@@ -309,7 +321,7 @@ export const ConvolutionChapter: React.FC<ConvolutionChapterProps> = ({ grid8, r
   return (
     <section
       id="sec-conv"
-      className="scroll-mt-20 rounded-2xl border border-slate-800 bg-[#0e1628] p-6 md:p-8"
+      className="scroll-mt-20 rounded-2xl border border-slate-800 bg-[#0e1628] p-5 sm:p-6 md:p-8"
     >
       <div className="flex flex-wrap items-start justify-between gap-4 pb-6 mb-7 border-b border-slate-800/80">
         <div>
@@ -365,7 +377,7 @@ export const ConvolutionChapter: React.FC<ConvolutionChapterProps> = ({ grid8, r
       </div>
 
       {mode === 'math' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-stretch">
           {/* Column 1: Input Grid + Padding/Stride */}
           <div className="rounded-xl border border-slate-800 bg-[#121c33] p-5 flex flex-col justify-between">
             <div>
@@ -378,7 +390,7 @@ export const ConvolutionChapter: React.FC<ConvolutionChapterProps> = ({ grid8, r
                 </span>
               </div>
 
-              <div className="mx-auto w-fit rounded-xl border border-slate-800 bg-[#070b15] p-2">
+              <div className="mx-auto w-fit max-w-full overflow-x-auto rounded-xl border border-slate-800 bg-[#070b15] p-2">
                 <div
                   className="grid gap-1"
                   style={{ gridTemplateColumns: `repeat(${N}, minmax(0, 1fr))` }}
@@ -402,7 +414,9 @@ export const ConvolutionChapter: React.FC<ConvolutionChapterProps> = ({ grid8, r
                               : undefined
                           }
                           className={`grid place-items-center rounded font-mono tabular-nums font-semibold ${
-                            N > 8 ? 'h-6 w-6 text-[0.58rem]' : 'h-8 w-8 text-[0.65rem]'
+                            N > 8
+                              ? 'h-6 w-6 sm:h-[26px] sm:w-[26px] text-[0.55rem]'
+                              : 'h-7 w-7 sm:h-8 sm:w-8 text-[0.62rem]'
                           } ${
                             isPad
                               ? 'border border-dashed border-slate-600/70 bg-slate-900/90 text-slate-500'
@@ -427,7 +441,8 @@ export const ConvolutionChapter: React.FC<ConvolutionChapterProps> = ({ grid8, r
             <div className="mt-5 pt-4 border-t border-slate-800/80 space-y-3">
               <div className="flex items-center justify-between gap-4 text-xs">
                 <label htmlFor="pad-slider" className="text-slate-300 font-medium">
-                  Padding (P): <strong className="font-mono tabular-nums text-slate-100">{pad} px</strong>
+                  Padding (P):{' '}
+                  <strong className="font-mono tabular-nums text-slate-100">{pad} px</strong>
                 </label>
                 <input
                   id="pad-slider"
@@ -438,8 +453,7 @@ export const ConvolutionChapter: React.FC<ConvolutionChapterProps> = ({ grid8, r
                   value={pad}
                   onChange={(e) => {
                     setPad(parseInt(e.target.value, 10));
-                    setOutR(0);
-                    setOutC(0);
+                    setOutPos({ r: 0, c: 0 });
                   }}
                   className="w-32 accent-sky-400 cursor-pointer"
                 />
@@ -447,7 +461,8 @@ export const ConvolutionChapter: React.FC<ConvolutionChapterProps> = ({ grid8, r
 
               <div className="flex items-center justify-between gap-4 text-xs">
                 <label htmlFor="stride-slider" className="text-slate-300 font-medium">
-                  Stride (S): <strong className="font-mono tabular-nums text-slate-100">{stride} px</strong>
+                  Stride (S):{' '}
+                  <strong className="font-mono tabular-nums text-slate-100">{stride} px</strong>
                 </label>
                 <input
                   id="stride-slider"
@@ -458,8 +473,7 @@ export const ConvolutionChapter: React.FC<ConvolutionChapterProps> = ({ grid8, r
                   value={stride}
                   onChange={(e) => {
                     setStride(parseInt(e.target.value, 10));
-                    setOutR(0);
-                    setOutC(0);
+                    setOutPos({ r: 0, c: 0 });
                   }}
                   className="w-32 accent-sky-400 cursor-pointer"
                 />
@@ -508,14 +522,20 @@ export const ConvolutionChapter: React.FC<ConvolutionChapterProps> = ({ grid8, r
               </div>
 
               <div className="grid grid-cols-3 gap-2 w-fit mx-auto my-3">
-                {kernel.map((row, r) =>
+                {kernelRaw.map((row, r) =>
                   row.map((val, c) => (
                     <input
                       key={`${r}-${c}`}
                       type="number"
+                      step="any"
                       aria-label={`Kernel weight row ${r + 1} column ${c + 1}`}
                       value={val}
                       onChange={(e) => handleKernelCellChange(r, c, e.target.value)}
+                      onBlur={() => {
+                        if (val === '' || val === '-' || Number.isNaN(parseFloat(val))) {
+                          handleKernelCellChange(r, c, '0');
+                        }
+                      }}
                       className="h-11 w-14 rounded-lg border border-slate-700 bg-[#070b15] text-center font-mono tabular-nums text-sm font-bold text-amber-300 focus:border-amber-400 focus:outline-none"
                     />
                   ))
@@ -580,7 +600,7 @@ export const ConvolutionChapter: React.FC<ConvolutionChapterProps> = ({ grid8, r
                 </span>
               </div>
 
-              <div className="mx-auto w-fit rounded-xl border border-slate-800 bg-[#070b15] p-2.5">
+              <div className="mx-auto w-fit max-w-full overflow-x-auto rounded-xl border border-slate-800 bg-[#070b15] p-2">
                 <div
                   className="grid gap-1"
                   style={{ gridTemplateColumns: `repeat(${outDim}, minmax(0, 1fr))` }}
@@ -608,13 +628,14 @@ export const ConvolutionChapter: React.FC<ConvolutionChapterProps> = ({ grid8, r
                         <button
                           key={`${or}-${oc}`}
                           type="button"
-                          onClick={() => {
-                            setOutR(or);
-                            setOutC(oc);
-                          }}
+                          onClick={() => setOutPos({ r: or, c: oc })}
                           style={{ backgroundColor: bg, color: fg }}
                           aria-label={`Output feature map row ${or} column ${oc} value ${Math.round(act)}`}
-                          className={`h-9 w-9 rounded font-mono tabular-nums text-[0.66rem] font-semibold grid place-items-center cursor-pointer transition-transform hover:scale-105 ${
+                          className={`rounded font-mono tabular-nums font-semibold grid place-items-center cursor-pointer transition-transform hover:scale-105 ${
+                            outDim >= 8
+                              ? 'h-7 w-7 sm:h-8 sm:w-8 text-[0.6rem]'
+                              : 'h-8 w-8 sm:h-9 sm:w-9 text-[0.66rem]'
+                          } ${
                             isSel
                               ? 'outline-2 outline-emerald-400 scale-105 z-10'
                               : 'border border-white/10'

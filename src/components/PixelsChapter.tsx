@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { PIXEL_PRESETS, type PixelPresetKey } from '../data/presets';
+import { type PixelPresetKey } from '../data/presets';
 
 interface PixelsChapterProps {
   grid8: number[][];
@@ -24,7 +24,7 @@ export const PixelsChapter: React.FC<PixelsChapterProps> = ({
 }) => {
   const [isPainting, setIsPainting] = useState(false);
   const [paintVal, setPaintVal] = useState(240);
-  const [rgbReadout, setRgbReadout] = useState<string>('Hover composite image to inspect (x, y) RGB');
+  const [rgbReadout, setRgbReadout] = useState<string>('Hover or tap composite image to inspect (x, y) RGB');
 
   const compRef = useRef<HTMLCanvasElement | null>(null);
   const rRef = useRef<HTMLCanvasElement | null>(null);
@@ -35,7 +35,11 @@ export const PixelsChapter: React.FC<PixelsChapterProps> = ({
   useEffect(() => {
     const stopPainting = () => setIsPainting(false);
     window.addEventListener('pointerup', stopPainting);
-    return () => window.removeEventListener('pointerup', stopPainting);
+    window.addEventListener('pointercancel', stopPainting);
+    return () => {
+      window.removeEventListener('pointerup', stopPainting);
+      window.removeEventListener('pointercancel', stopPainting);
+    };
   }, []);
 
   useEffect(() => {
@@ -93,45 +97,52 @@ export const PixelsChapter: React.FC<PixelsChapterProps> = ({
     bC.getContext('2d')?.putImageData(bImg, 0, 0);
   }, []);
 
+  const paintCell = (r: number, c: number, val: number) => {
+    if (grid8[r][c] === val) return;
+    const next = grid8.map((row, ri) =>
+      ri === r ? row.map((v, ci) => (ci === c ? val : v)) : [...row]
+    );
+    onPaintGrid(next);
+  };
+
   const handleCellDown = (r: number, c: number) => {
     const nextVal = grid8[r][c] > 120 ? 0 : 240;
     setPaintVal(nextVal);
     setIsPainting(true);
-    const next = grid8.map((row, ri) =>
-      ri === r ? row.map((v, ci) => (ci === c ? nextVal : v)) : [...row]
-    );
-    onPaintGrid(next);
+    paintCell(r, c, nextVal);
   };
 
-  const handleCellEnter = (r: number, c: number) => {
+  const handleGridPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isPainting) return;
-    if (grid8[r][c] === paintVal) return;
-    const next = grid8.map((row, ri) =>
-      ri === r ? row.map((v, ci) => (ci === c ? paintVal : v)) : [...row]
-    );
-    onPaintGrid(next);
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    if (!(el instanceof HTMLElement)) return;
+    const rAttr = el.dataset.row;
+    const cAttr = el.dataset.col;
+    if (rAttr === undefined || cAttr === undefined) return;
+    const r = Number(rAttr);
+    const c = Number(cAttr);
+    if (!Number.isNaN(r) && !Number.isNaN(c)) {
+      paintCell(r, c, paintVal);
+    }
   };
 
-  const handleCompositeHover = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const inspectCompositeAt = (clientX: number, clientY: number) => {
     const canvas = compRef.current;
     const d = imgDataRef.current;
     if (!canvas || !d) return;
     const rect = canvas.getBoundingClientRect();
     const W = 96;
     const H = 96;
-    const x = Math.min(W - 1, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * W)));
-    const y = Math.min(H - 1, Math.max(0, Math.floor(((e.clientY - rect.top) / rect.height) * H)));
+    const x = Math.min(W - 1, Math.max(0, Math.floor(((clientX - rect.left) / rect.width) * W)));
+    const y = Math.min(H - 1, Math.max(0, Math.floor(((clientY - rect.top) / rect.height) * H)));
     const idx = (y * W + x) * 4;
     setRgbReadout(`(${x}, ${y}) → R:${d[idx]} G:${d[idx + 1]} B:${d[idx + 2]}`);
   };
 
-  // Ensure PIXEL_PRESETS is referenced cleanly for type safety
-  void PIXEL_PRESETS;
-
   return (
     <section
       id="sec-pixels"
-      className="scroll-mt-20 rounded-2xl border border-slate-800 bg-[#0e1628] p-6 md:p-8"
+      className="scroll-mt-20 rounded-2xl border border-slate-800 bg-[#0e1628] p-5 sm:p-6 md:p-8"
     >
       <div className="flex flex-wrap items-start justify-between gap-4 pb-6 mb-7 border-b border-slate-800/80">
         <div>
@@ -183,7 +194,8 @@ export const PixelsChapter: React.FC<PixelsChapterProps> = ({
             </div>
 
             <div
-              className="mx-auto w-fit rounded-xl border border-slate-800 bg-[#070b15] p-2.5 select-none touch-none"
+              onPointerMove={handleGridPointerMove}
+              className="mx-auto w-fit max-w-full overflow-x-auto rounded-xl border border-slate-800 bg-[#070b15] p-2 sm:p-2.5 select-none touch-none"
               role="grid"
               aria-label="8 by 8 paintable pixel matrix"
             >
@@ -193,17 +205,18 @@ export const PixelsChapter: React.FC<PixelsChapterProps> = ({
                     <button
                       key={`${r}-${c}`}
                       type="button"
+                      data-row={r}
+                      data-col={c}
                       onPointerDown={(e) => {
                         e.preventDefault();
                         handleCellDown(r, c);
                       }}
-                      onPointerEnter={() => handleCellEnter(r, c)}
                       style={{
                         backgroundColor: `rgb(${val}, ${val}, ${val})`,
                         color: val > 130 ? '#060a14' : '#94a3b8',
                       }}
                       aria-label={`Pixel row ${r + 1} column ${c + 1} value ${val}`}
-                      className="h-8 w-8 sm:h-9 sm:w-9 rounded border border-white/10 font-mono tabular-nums text-[0.68rem] font-semibold grid place-items-center cursor-pointer transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-sky-400"
+                      className="h-7 w-7 sm:h-9 sm:w-9 rounded border border-white/10 font-mono tabular-nums text-[0.62rem] sm:text-[0.68rem] font-semibold grid place-items-center cursor-pointer transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-sky-400"
                     >
                       {val}
                     </button>
@@ -242,8 +255,11 @@ export const PixelsChapter: React.FC<PixelsChapterProps> = ({
                   ref={compRef}
                   width={96}
                   height={96}
-                  onMouseMove={handleCompositeHover}
-                  onMouseLeave={() => setRgbReadout('Hover composite image to inspect (x, y) RGB')}
+                  onPointerMove={(e) => inspectCompositeAt(e.clientX, e.clientY)}
+                  onClick={(e) => inspectCompositeAt(e.clientX, e.clientY)}
+                  onPointerLeave={() =>
+                    setRgbReadout('Hover or tap composite image to inspect (x, y) RGB')
+                  }
                   className="pixelated-canvas w-full aspect-square rounded-lg border border-slate-700 bg-[#070b15] cursor-crosshair"
                 />
                 <div className="mt-1.5 text-xs font-medium text-slate-200">RGB Composite</div>

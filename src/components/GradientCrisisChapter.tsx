@@ -46,7 +46,7 @@ export const GradientCrisisChapter: React.FC<GradientCrisisChapterProps> = ({ re
 
     const padL = 48;
     const padR = 20;
-    const padT = 32;
+    const padT = 18;
     const padB = 34;
     const pw = W - padL - padR;
     const ph = H - padT - padB;
@@ -72,7 +72,7 @@ export const GradientCrisisChapter: React.FC<GradientCrisisChapterProps> = ({ re
       ctx.save();
       ctx.strokeStyle = color;
       ctx.lineWidth = 2.6;
-      if (dashed) ctx.setLineDash([5, 4]);
+      if (dashed) ctx.setLineDash([6, 4]);
       ctx.beginPath();
       points.forEach((err, i) => {
         const x = padL + (i / (points.length - 1)) * pw;
@@ -92,26 +92,16 @@ export const GradientCrisisChapter: React.FC<GradientCrisisChapterProps> = ({ re
     plotCurve(plain20, '#38bdf8', true);
     plotCurve(plain56, '#fb7185', false);
 
-    ctx.font = '11px "Plus Jakarta Sans", sans-serif';
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillText('--- Plain-20 (Lower error)', padL + 6, 18);
-    ctx.fillStyle = '#fb7185';
-    ctx.fillText('— Plain-56 (Degraded)', padL + 158, 18);
-
     if (chartMode === 'both') {
       plotCurve(res20, '#a78bfa', true);
       plotCurve(res56, '#34d399', false);
-      ctx.fillStyle = '#a78bfa';
-      ctx.fillText('--- ResNet-20', padL + 305, 18);
-      ctx.fillStyle = '#34d399';
-      ctx.fillText('— ResNet-56 (Best)', padL + 392, 18);
     }
   }, [chartMode]);
 
   return (
     <section
       id="sec-vanishing"
-      className="scroll-mt-20 rounded-2xl border border-slate-800 bg-[#0e1628] p-6 md:p-8"
+      className="scroll-mt-20 rounded-2xl border border-slate-800 bg-[#0e1628] p-5 sm:p-6 md:p-8"
     >
       <div className="flex flex-wrap items-start justify-between gap-4 pb-6 mb-7 border-b border-slate-800/80">
         <div>
@@ -140,7 +130,7 @@ export const GradientCrisisChapter: React.FC<GradientCrisisChapterProps> = ({ re
                 Backpropagation Gradient Flow Simulator
               </h3>
               <span
-                className={`text-xs font-mono font-semibold ${
+                className={`text-xs font-mono font-semibold whitespace-nowrap ${
                   simArch === 'plain' ? 'text-rose-300' : 'text-emerald-300'
                 }`}
               >
@@ -187,7 +177,7 @@ export const GradientCrisisChapter: React.FC<GradientCrisisChapterProps> = ({ re
                   step={2}
                   value={depth}
                   onChange={(e) => setDepth(parseInt(e.target.value, 10))}
-                  className="w-44 accent-sky-400 cursor-pointer"
+                  className="w-40 sm:w-44 accent-sky-400 cursor-pointer"
                 />
               </div>
 
@@ -206,17 +196,17 @@ export const GradientCrisisChapter: React.FC<GradientCrisisChapterProps> = ({ re
                   step={0.02}
                   value={alpha}
                   onChange={(e) => setAlpha(parseFloat(e.target.value))}
-                  className="w-44 accent-sky-400 cursor-pointer"
+                  className="w-40 sm:w-44 accent-sky-400 cursor-pointer"
                 />
               </div>
             </div>
 
             <div className="flex justify-between text-[0.75rem] text-slate-400 mb-1.5">
-              <span>← Early Layers (Layer 1)</span>
-              <span>Loss Gradient Flows Backwards ← Output</span>
+              <span>← Early Layers (L1)</span>
+              <span>Backwards Gradient ← Output (L{depth})</span>
             </div>
 
-            <div className="flex items-center gap-1 rounded-xl border border-slate-800 bg-[#070b15] p-3 overflow-x-auto min-h-[110px]">
+            <div className="flex items-end gap-[3px] rounded-xl border border-slate-800 bg-[#070b15] p-3 min-h-[108px]">
               {grads.map((g, i) => {
                 const pct = Math.round(g * 100);
                 const barColor =
@@ -227,7 +217,6 @@ export const GradientCrisisChapter: React.FC<GradientCrisisChapterProps> = ({ re
                       ? '#fbbf24'
                       : '#38bdf8'
                     : '#34d399';
-                const showLabel = i === 0 || i === depth - 1 || (i + 1) % 10 === 0;
 
                 return (
                   <div
@@ -236,16 +225,15 @@ export const GradientCrisisChapter: React.FC<GradientCrisisChapterProps> = ({ re
                     style={{
                       background: `linear-gradient(to top, ${barColor} ${pct}%, #0d1528 ${pct}%)`,
                     }}
-                    className="min-w-[20px] flex-1 h-16 rounded border border-white/10 flex items-end justify-center pb-1 font-mono tabular-nums text-[0.58rem] font-semibold text-slate-950/90"
-                  >
-                    {showLabel ? (
-                      <span className="bg-slate-950/70 text-slate-100 px-0.5 rounded">
-                        L{i + 1}
-                      </span>
-                    ) : null}
-                  </div>
+                    className="min-w-[4px] flex-1 h-20 rounded-[3px] border border-white/10"
+                  />
                 );
               })}
+            </div>
+            <div className="flex justify-between font-mono tabular-nums text-[0.68rem] text-slate-400 mt-1.5 px-1">
+              <span>L1 ({(firstGrad * 100).toFixed(1)}%)</span>
+              <span>L{Math.round(depth / 2)}</span>
+              <span>L{depth} (100%)</span>
             </div>
           </div>
 
@@ -306,7 +294,9 @@ export const GradientCrisisChapter: React.FC<GradientCrisisChapterProps> = ({ re
               <h3 className="text-base font-semibold text-slate-100">
                 The Degradation Phenomenon (He et al., 2015)
               </h3>
-              <span className="text-xs font-mono text-emerald-300">Training Error %</span>
+              <span className="text-xs font-mono text-emerald-300 whitespace-nowrap">
+                Training Error %
+              </span>
             </div>
 
             <div className="flex flex-wrap gap-2 mb-4">
@@ -334,10 +324,34 @@ export const GradientCrisisChapter: React.FC<GradientCrisisChapterProps> = ({ re
               </button>
             </div>
 
+            {/* Clean non-overlapping HTML legend */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mb-2.5 text-xs">
+              <span className="inline-flex items-center gap-1.5 text-sky-300">
+                <span className="inline-block w-4 border-t-2 border-dashed border-sky-400" />
+                Plain-20 (Lower error)
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-rose-300">
+                <span className="inline-block w-4 border-t-2 border-rose-400" />
+                Plain-56 (Degraded)
+              </span>
+              {chartMode === 'both' && (
+                <>
+                  <span className="inline-flex items-center gap-1.5 text-violet-300">
+                    <span className="inline-block w-4 border-t-2 border-dashed border-violet-400" />
+                    ResNet-20
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-emerald-300">
+                    <span className="inline-block w-4 border-t-2 border-emerald-400" />
+                    ResNet-56 (Best)
+                  </span>
+                </>
+              )}
+            </div>
+
             <canvas
               ref={chartRef}
               width={540}
-              height={265}
+              height={245}
               className="w-full h-auto rounded-xl border border-slate-800 bg-[#070b15]"
             />
           </div>

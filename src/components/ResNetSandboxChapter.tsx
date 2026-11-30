@@ -126,6 +126,9 @@ export const ResNetSandboxChapter: React.FC<ResNetSandboxChapterProps> = ({ rese
                 <marker id="res-arr-g" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
                   <path d="M0,0 L6,3 L0,6 Z" fill="#34d399" />
                 </marker>
+                <marker id="res-arr-v" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                  <path d="M0,0 L6,3 L0,6 Z" fill="#a78bfa" />
+                </marker>
               </defs>
 
               {/* Input x */}
@@ -192,7 +195,7 @@ export const ResNetSandboxChapter: React.FC<ResNetSandboxChapterProps> = ({ rese
                 stroke="#a78bfa"
                 strokeWidth="1.8"
                 strokeDasharray="3 3"
-                markerEnd="url(#res-arr)"
+                markerEnd="url(#res-arr-v)"
               />
               <rect x="146" y="192" width="188" height="26" rx="6" fill="#0b1426" stroke="#a78bfa" />
               <text x="240" y="209" fill="#c4b5fd" fontSize="10.5" textAnchor="middle" fontWeight="600">
