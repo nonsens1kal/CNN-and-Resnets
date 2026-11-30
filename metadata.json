@@ -1,0 +1,6 @@
+{
+  "name": "CNN & ResNet Visual Explorer",
+  "description": "Interactive deep learning guide exploring Convolutional Neural Networks and Residual Networks through live math grids, real-time image filters, gradient flow simulations, and skip-connection sandboxes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
